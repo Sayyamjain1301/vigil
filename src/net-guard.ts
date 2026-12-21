@@ -24,3 +24,11 @@ export async function assertPublicHost(hostname: string, allowPrivate: boolean):
     if (isPrivateIp(a.address)) throw badRequest(`Target resolves to a private address (${a.address}) which is blocked by SSRF protection`);
   }
 }
+
+export function parseHostPort(target: string, defPort?: number): { host: string; port: number } {
+  const m = /^(?:\[([^\]]+)\]|([^:]+))(?::(\d+))?$/.exec(target);
+  if (!m) throw new Error(`Invalid host:port "${target}"`);
+  const port = m[3] ? Number(m[3]) : defPort;
+  if (!port) throw new Error('Port is required');
+  return { host: (m[1] ?? m[2])!, port };
+}

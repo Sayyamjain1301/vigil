@@ -6,7 +6,7 @@ import { buildServer } from '../src/http/server.js';
 
 export interface Harness {
   app: App;
-  inject: (method: string, url: string, opts?: { body?: unknown; token?: string; key?: string }) => Promise<{ status: number; json: any; text: string; headers: Record<string, any> }>;
+  inject: (method: string, url: string, opts?: { body?: unknown; token?: string; key?: string; headers?: Record<string, string> }) => Promise<{ status: number; json: any; text: string; headers: Record<string, any> }>;
   register: (email?: string, orgName?: string) => Promise<{ token: string; orgId: string; userId: string }>;
   close: () => Promise<void>;
 }
@@ -26,6 +26,7 @@ export async function harness(over: Partial<Config> = {}): Promise<Harness> {
       const headers: Record<string, string> = {};
       if (opts.token) headers.authorization = `Bearer ${opts.token}`;
       if (opts.key) headers['x-api-key'] = opts.key;
+      Object.assign(headers, opts.headers ?? {});
       const res = await fastify.inject({ method: method as any, url, headers, payload: opts.body as any });
       let json: any = null;
       try { json = JSON.parse(res.body); } catch { /* not json */ }

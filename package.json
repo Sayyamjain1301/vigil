@@ -1,6 +1,6 @@
 {
   "name": "vigil",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Self-hosted uptime monitoring, incident management, on-call scheduling and public status pages.",
   "type": "module",
   "license": "MIT",

@@ -20,6 +20,15 @@ const HELP = `vigil — command line for the Vigil API
   vigil ack|resolve <incident-id>           acknowledge / resolve
   vigil trigger <dedupe-key> <title>        raise an incident through the inbound event API
   vigil export > backup.json                export configuration
+  vigil alerts [--all]                      firing alerts (add --all for resolved / suppressed too)
+  vigil silence <matchers> [minutes]        silence alerts, e.g. vigil silence "env=staging,team=web" 120
+  vigil oncall                              who is on call right now
+  vigil services                            service catalogue with live health
+  vigil deploy <service> <version> [env]    record a deployment (call from CI)
+  vigil dora [days]                         DORA metrics
+  vigil config-export > vigil.json          export the org as a declarative spec
+  vigil apply <file.json> [--yes] [--prune] reconcile the org against a spec (dry-run unless --yes)
+  vigil postmortem <incident-id>            print a Markdown post-mortem
   vigil heartbeat <url>                     ping a heartbeat URL (for cron jobs)
 `;
 
@@ -48,6 +57,23 @@ async function main() {
     case 'resolve': console.log((await call(c, 'POST', `/incidents/${a[0]}/resolve`, {})).status); break;
     case 'trigger': console.log(JSON.stringify(await call(c, 'POST', '/events', { action: 'trigger', dedupeKey: a[0], title: a.slice(1).join(' ') || a[0] }))); break;
     case 'export': console.log(JSON.stringify(await call(c, 'GET', '/export'), null, 2)); break;
+    case 'alerts': { const l = await call(c, 'GET', `/alerts?limit=100${a.includes('--all') ? '' : '&status=firing'}`); for (const x of l.items) console.log(`${x.id}  ${x.severity.padEnd(8)} ${x.status.padEnd(10)} x${String(x.count).padEnd(4)} ${x.title}`); if (!l.items.length) console.log('No alerts.'); break; }
+    case 'silence': { const [m, min] = a; if (!m) throw new Error('usage: vigil silence "label=value,label2=~regex" [minutes]'); const s2 = await call(c, 'POST', '/silences', { matchers: m.split(',').map((x) => x.trim()).filter(Boolean), durationMin: min ? Number(min) : 60 }); console.log(`Silence ${s2.id} active until ${new Date(s2.endsAt).toLocaleString()}`); break; }
+    case 'oncall': { for (const x of await call(c, 'GET', '/oncall/now')) console.log(`${x.schedule.padEnd(24)} ${x.user ? `${x.user.name} <${x.user.email}>` : 'NOBODY'}${x.until ? `  (until ${new Date(x.until).toLocaleString()})` : ''}`); break; }
+    case 'services': { const o = await call(c, 'GET', '/catalog/overview'); for (const x of o.services) console.log(`${x.status === 'operational' ? '●' : x.status === 'degraded' ? '▲' : '✖'} T${x.tier}  ${x.name.padEnd(28)} ${x.status}${x.impactedByDependency ? `  (impacted by ${x.upstreamIssues.map((u: any) => u.name).join(', ')})` : ''}`); if (!o.services.length) console.log('No services registered.'); break; }
+    case 'deploy': { const [service, version, environment] = a; if (!service || !version) throw new Error('usage: vigil deploy <service> <version> [environment]'); const d = await call(c, 'POST', '/deployments', { service, version, ...(environment ? { environment } : {}) }); console.log(`Recorded ${d.id}`); break; }
+    case 'dora': console.log(JSON.stringify(await call(c, 'GET', `/dora?days=${a[0] ?? 30}`), null, 2)); break;
+    case 'config-export': console.log(JSON.stringify(await call(c, 'GET', '/config/export'), null, 2)); break;
+    case 'apply': {
+      const file = a.find((x) => !x.startsWith('--')); if (!file) throw new Error('usage: vigil apply <file.json> [--yes] [--prune]');
+      const out = await call(c, 'POST', `/config/apply?dryRun=${a.includes('--yes') ? 'false' : 'true'}&prune=${a.includes('--prune')}`, JSON.parse(readFileSync(file, 'utf8')));
+      const sym: Record<string, string> = { create: '+', update: '~', delete: '-', unchanged: '=', error: '!' };
+      for (const p of out.plan) console.log(`${sym[p.action]} ${p.kind.padEnd(10)} ${p.name}${p.detail ? `  — ${p.detail}` : ''}`);
+      console.log(`${out.dryRun ? 'Dry run (nothing changed; add --yes to apply). ' : 'Applied. '}${Object.entries(out.summary).map(([k, v]) => `${v} ${k}`).join(', ')}`);
+      if (out.summary.error) process.exitCode = 1;
+      break;
+    }
+    case 'postmortem': { const r = await fetch(`${c.url}/api/v1/orgs/${c.org}/incidents/${a[0]}/postmortem.md`, { headers: { 'x-api-key': c.key ?? '' } }); console.log(await r.text()); break; }
     case 'heartbeat': { const r = await fetch(a[0]!); console.log(r.ok ? 'ok' : `failed: HTTP ${r.status}`); process.exitCode = r.ok ? 0 : 1; break; }
     default: console.log(HELP);
   }

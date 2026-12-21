@@ -119,14 +119,14 @@ test('heartbeat monitor: ping keeps it up, silence takes it down', async () => {
 test('scheduler tick runs due monitors only', async () => {
   const m = await mkMonitor({ intervalS: 3600 });
   const before = t.hits();
-  await h.app.scheduler.tick();
+  await h.app.scheduler.tick(); await h.app.scheduler.idle();
   assert.ok(t.hits() > before);
   const mid = t.hits();
-  await h.app.scheduler.tick();
+  await h.app.scheduler.tick(); await h.app.scheduler.idle();
   assert.equal(t.hits(), mid, 'interval not elapsed, no new checks');
   await post(`/monitors/${m.id}/pause`);
   h.app.db.run('UPDATE monitors SET last_checked_at = 0 WHERE id = ?', m.id);
-  await h.app.scheduler.tick();
+  await h.app.scheduler.tick(); await h.app.scheduler.idle();
   assert.equal((await get(`/monitors/${m.id}`)).json.paused, true);
 });
 

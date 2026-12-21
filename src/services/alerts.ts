@@ -11,14 +11,28 @@ export const stepSchema = z.object({
 });
 export type Step = z.infer<typeof stepSchema>;
 
-const urlConfig = z.object({ url: z.url(), secret: z.string().max(200).optional(), headers: z.record(z.string(), z.string()).optional() });
-const CHANNEL_CONFIG: Record<string, z.ZodType<any>> = {
-  webhook: urlConfig,
-  slack: z.object({ url: z.url() }),
-  discord: z.object({ url: z.url() }),
-  teams: z.object({ url: z.url() }),
-  email: z.object({ to: z.array(z.email()).min(1).max(20) }),
+/** Routing options available on every channel type. */
+const common = {
+  minSeverity: z.enum(['minor', 'major', 'critical']).optional(),
+  template: z.string().max(2000).optional(),
+  quietHours: z.object({ from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/), utcOffsetMin: z.number().int().min(-720).max(840).optional(), allowCritical: z.boolean().optional() }).optional(),
 };
+const o = <T extends z.ZodRawShape>(s: T) => z.object({ ...s, ...common });
+const CHANNEL_CONFIG: Record<string, z.ZodType<any>> = {
+  webhook: o({ url: z.url(), secret: z.string().max(200).optional(), headers: z.record(z.string(), z.string()).optional(), bodyTemplate: z.string().max(5000).optional() }),
+  slack: o({ url: z.url() }),
+  discord: o({ url: z.url() }),
+  teams: o({ url: z.url() }),
+  email: o({ to: z.array(z.email()).min(1).max(20) }),
+  pagerduty: o({ routingKey: z.string().min(8).max(100), apiUrl: z.url().optional() }),
+  opsgenie: o({ apiKey: z.string().min(8).max(200), region: z.enum(['us', 'eu']).optional(), apiUrl: z.url().optional() }),
+  twilio: o({ accountSid: z.string().min(8).max(64), authToken: z.string().min(8).max(100), from: z.string().min(3).max(20), to: z.array(z.string().regex(/^\+?[0-9]{6,15}$/)).min(1).max(10), apiUrl: z.url().optional() }),
+  ntfy: o({ topic: z.string().min(1).max(100), server: z.url().optional(), token: z.string().max(200).optional() }),
+  pushover: o({ token: z.string().min(8).max(100), user: z.string().min(8).max(100), apiUrl: z.url().optional() }),
+  googlechat: o({ url: z.url() }),
+  mattermost: o({ url: z.url() }),
+};
+const SECRET_KEYS = ['secret', 'routingKey', 'apiKey', 'authToken', 'token'];
 
 export class AlertService {
   constructor(private app: App) {
@@ -31,7 +45,7 @@ export class AlertService {
   // ---- channels ---------------------------------------------------------------------
   private toChannel(r: any, reveal = false) {
     const cfg = parseJson<Record<string, any>>(r.config, {});
-    if (!reveal && cfg.secret) cfg.secret = '********';
+    if (!reveal) for (const k of SECRET_KEYS) if (cfg[k]) cfg[k] = '********';
     return { id: r.id, name: r.name, type: r.type as string, config: cfg, enabled: !!r.enabled, isDefault: !!r.is_default, createdAt: r.created_at };
   }
   createChannel(orgId: string, i: { name: string; type: string; config: Record<string, any>; isDefault?: boolean; enabled?: boolean }) {
@@ -53,7 +67,7 @@ export class AlertService {
     let config = cur.config;
     if (i.config) {
       const merged = { ...i.config };
-      if (merged.secret === '********') merged.secret = cur.config.secret;
+      for (const k of SECRET_KEYS) if (merged[k] === '********') merged[k] = cur.config[k];
       const p = CHANNEL_CONFIG[cur.type]!.safeParse(merged);
       if (!p.success) throw badRequest('Invalid channel config', p.error.issues);
       config = p.data;
@@ -121,14 +135,15 @@ export class AlertService {
       this.app.incidents.addUpdate(orgId, inc.id, 'system', 'alert', `Notifications suppressed: monitor is flapping`);
       return;
     }
+    const svc = inc.service_id ? this.app.catalog.getAny(inc.service_id) : null;
     const base = (event: string, message: string): Notification => ({
       event, orgId, incidentId: inc.id, title: inc.title, severity: inc.severity, message,
       monitor: monitor ? { id: monitor.id, name: monitor.name, target: monitor.target } : null,
-      url: `${this.app.config.publicUrl}/#incident/${inc.id}`,
+      url: `${this.app.config.publicUrl}/#incident/${inc.id}`, service: svc?.name ?? null, runbookUrl: svc?.runbookUrl ?? null,
     });
 
     if (type === 'incident.opened') {
-      const policyId = monitor?.policyId;
+      const policyId = this.policyFor(inc, monitor);
       if (policyId && this.db.get('SELECT 1 FROM policies WHERE id = ?', policyId)) {
         this.db.run('DELETE FROM escalation_runs WHERE incident_id = ?', inc.id);
         this.db.run('INSERT INTO escalation_runs (id,incident_id,policy_id,step_idx,next_at) VALUES (?,?,?,?,?)', newId('esc'), inc.id, policyId, 0, now());
@@ -148,6 +163,14 @@ export class AlertService {
       }));
       if (type === 'incident.resolved') await this.notifySubscribers(inc, 'resolved');
     }
+  }
+
+  /** Escalation policy for an incident: explicit routing > monitor setting > owning team of the service. */
+  private policyFor(inc: any, monitor: { policyId: string | null } | null): string | null {
+    if (inc.policy_id) return inc.policy_id;
+    if (monitor?.policyId) return monitor.policyId;
+    const svc = inc.service_id ? this.app.catalog.getAny(inc.service_id) : null;
+    return svc?.teamId ? ((this.db.get('SELECT policy_id FROM teams WHERE id = ?', svc.teamId)?.policy_id as string | null) ?? null) : null;
   }
 
   private async notifySubscribers(inc: any, phase: 'opened' | 'resolved') {
@@ -185,21 +208,35 @@ export class AlertService {
 
       const monitor = inc.monitor_id ? this.app.monitors.getAny(inc.monitor_id) : null;
       const onCall: Array<{ name: string; email: string }> = [];
+      const paged: Array<{ id: string; email: string }> = [];
       for (const sid of step.scheduleIds) {
         const u = this.app.oncall.currentUser(inc.org_id, sid);
-        if (u) onCall.push({ name: u.name, email: u.email });
+        if (u) {
+          onCall.push({ name: u.name, email: u.email });
+          paged.push({ id: u.id, email: u.email });
+          this.app.oncall.recordPage(inc.org_id, u.id, sid, inc.id);
+        }
       }
+      const svc = inc.service_id ? this.app.catalog.getAny(inc.service_id) : null;
       const n: Notification = {
         event: 'incident.opened', orgId: inc.org_id, incidentId: inc.id, title: inc.title, severity: inc.severity,
         message: `${monitor?.lastMessage ?? 'Incident opened'} (escalation step ${run.step_idx + 1}/${steps.length})`,
         monitor: monitor ? { id: monitor.id, name: monitor.name, target: monitor.target } : null, onCall,
-        url: `${this.app.config.publicUrl}/#incident/${inc.id}`,
+        url: `${this.app.config.publicUrl}/#incident/${inc.id}`, service: svc?.name ?? null, runbookUrl: svc?.runbookUrl ?? null,
       };
       for (const cid of step.channelIds) {
         const c = this.db.get('SELECT * FROM channels WHERE id = ? AND enabled = 1', cid);
         if (c) await this.app.notifier.deliver({ id: c.id, type: c.type, config: parseJson(c.config, {}) }, n);
       }
-      for (const u of onCall) await this.app.notifier.email(inc.org_id, u.email, `[Vigil] On-call page: ${inc.title}`, `${n.message}\n${n.url}`);
+      for (const u of paged) {
+        const methods = this.db.all("SELECT * FROM contact_methods WHERE user_id = ? AND enabled = 1", u.id);
+        const body = `${n.message}\n${n.url}${n.runbookUrl ? `\nRunbook: ${n.runbookUrl}` : ''}`;
+        if (!methods.some((m) => m.kind === 'email')) await this.app.notifier.email(inc.org_id, u.email, `[Vigil] On-call page: ${inc.title}`, body);
+        for (const m of methods) {
+          if (m.kind === 'email') await this.app.notifier.email(inc.org_id, m.target, `[Vigil] On-call page: ${inc.title}`, body);
+          else if (m.kind === 'webhook') await this.app.notifier.deliver({ id: m.id, type: 'webhook', config: { url: m.target } }, n);
+        }
+      }
       this.app.incidents.addUpdate(inc.org_id, inc.id, 'system', 'alert',
         `Escalation step ${run.step_idx + 1} executed (${step.channelIds.length} channel(s), ${onCall.length} on-call user(s))`);
     }

@@ -5,12 +5,13 @@ const sev = z.enum(['minor', 'major', 'critical']);
 
 export function incidentRoutes(r: Router) {
   r.add({ method: 'GET', path: '/orgs/:orgId/incidents', tag: 'Incidents', summary: 'List incidents (status=active|open|acknowledged|resolved)', auth: 'org',
-    query: z.object({ status: z.string().optional(), severity: sev.optional(), monitorId: z.string().optional(), assigneeId: z.string().optional(), from: z.coerce.number().optional(), limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional() }),
+    query: z.object({ status: z.string().optional(), severity: sev.optional(), monitorId: z.string().optional(), assigneeId: z.string().optional(), serviceId: z.string().optional(), label: z.string().optional(), q: z.string().optional(), from: z.coerce.number().optional(), limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional() }),
     handler: (c) => c.app.incidents.list(c.org!.id, c.query) });
   r.add({ method: 'POST', path: '/orgs/:orgId/incidents', tag: 'Incidents', summary: 'Declare a manual incident', auth: 'org',
-    body: z.object({ title: z.string().min(1).max(200), severity: sev.default('major'), message: z.string().max(5000).optional(), monitorId: z.string().optional(), public: z.boolean().default(true) }),
+    body: z.object({ title: z.string().min(1).max(200), severity: sev.default('major'), message: z.string().max(5000).optional(), monitorId: z.string().optional(), serviceId: z.string().optional(), labels: z.array(z.string().min(1).max(50)).max(30).optional(), public: z.boolean().default(true) }),
     handler: (c) => {
       if (c.body.monitorId) c.app.monitors.get(c.org!.id, c.body.monitorId);
+      if (c.body.serviceId) c.app.catalog.get(c.org!.id, c.body.serviceId);
       const out = c.app.incidents.open({ orgId: c.org!.id, ...c.body, source: 'manual', actor: c.actor });
       c.app.audit.record(c.org!.id, c.actor, 'incident.declare', 'incident', out.incident.id);
       return out.incident;

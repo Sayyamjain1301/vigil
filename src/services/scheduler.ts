@@ -24,6 +24,12 @@ export class Scheduler {
     while (this.inflight.size) await new Promise((r) => setTimeout(r, 25));
   }
 
+  /** Resolves when no checks are in flight (used by tests and shutdown). */
+  async idle() { while (this.inflight.size || this.escalating) await new Promise((r) => setTimeout(r, 5)); }
+
+  private escalating = false;
+  private lastSweep = 0;
+
   async tick() {
     if (this.ticking) return;
     this.ticking = true;
@@ -33,14 +39,24 @@ export class Scheduler {
         `SELECT * FROM monitors WHERE paused = 0 AND (last_checked_at IS NULL OR last_checked_at + interval_s * 1000 <= ?) ORDER BY COALESCE(last_checked_at,0) LIMIT ?`,
         t, this.app.config.maxConcurrentChecks * 4,
       );
-      const work: Promise<unknown>[] = [];
       for (const row of due) {
         if (this.inflight.size >= this.app.config.maxConcurrentChecks) break;
         if (this.inflight.has(row.id)) continue;
-        work.push(this.runMonitor(this.app.monitors.toMonitor(row), row));
+        // Run independently so one slow check never delays the others.
+        this.runMonitor(this.app.monitors.toMonitor(row), row).catch((e) => this.app.log.error('check failed', { monitor: row.id, err: e }));
       }
-      await Promise.all(work);
-      await this.app.alerts.processEscalations();
+      if (t - this.lastSweep >= 15_000) {
+        this.lastSweep = t;
+        try { this.app.signals.sweepStale(); this.app.reliability.sweepBurn(); this.app.response.sweepSeverityBumps(); }
+        catch (e) { this.app.log.error('periodic sweep failed', { err: e }); }
+      }
+      // Escalations do slow I/O (webhook retries): never block the check loop on them.
+      if (!this.escalating) {
+        this.escalating = true;
+        this.app.alerts.processEscalations()
+          .catch((e) => this.app.log.error('escalation failed', { err: e }))
+          .finally(() => { this.escalating = false; });
+      }
       if (t - this.lastPrune > 3_600_000) {
         this.lastPrune = t;
         this.app.retention.prune();

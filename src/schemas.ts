@@ -33,8 +33,9 @@ export const monitorBase = z.object({
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
   group: z.string().max(80).nullish(),
   policyId: z.string().nullish(),
+  serviceId: z.string().nullish(),
   paused: z.boolean().default(false),
 });
 export type MonitorInput = z.infer<typeof monitorBase>;
 
-export const channelType = z.enum(['webhook', 'slack', 'discord', 'teams', 'email']);
+export const channelType = z.enum(['webhook', 'slack', 'discord', 'teams', 'email', 'pagerduty', 'opsgenie', 'twilio', 'ntfy', 'pushover', 'googlechat', 'mattermost']);

@@ -1,15 +1,79 @@
 <h1 align="center">◉ Vigil</h1>
-<p align="center"><b>Self-hosted uptime monitoring, incident response, on-call and status pages — in one small, fast service.</b></p>
-<p align="center"><img alt="node" src="https://img.shields.io/badge/node-%E2%89%A524-3c873a"> <img alt="license" src="https://img.shields.io/badge/license-MIT-blue"> <img alt="tests" src="https://img.shields.io/badge/tests-38%20passing-30a46c"></p>
+<p align="center"><b>Self-hosted incident response and reliability platform: alert noise reduction, service catalog, on-call, incident workflow, SLOs and DORA.</b></p>
+<p align="center"><img alt="node" src="https://img.shields.io/badge/node-%E2%89%A524-3c873a"> <img alt="license" src="https://img.shields.io/badge/license-MIT-blue"> <img alt="tests" src="https://img.shields.io/badge/tests-61%20passing-30a46c"></p>
 
-Vigil replaces the usual stack of an uptime checker, a pager, a status-page vendor and a metrics exporter with a single TypeScript service backed by SQLite. It checks your endpoints, opens and de-duplicates incidents, escalates to the right on-call human through the right channel, publishes a public status page, and tracks your SLOs.
+Vigil is what happens *after* something breaks. Alerts from Alertmanager, Grafana, Datadog, CloudWatch, Sentry, GitHub and others flow into one pipeline that de-duplicates, groups, silences and inhibits them, opens a single incident, finds the owning team through a service catalog, pages the right on-call human, and walks everyone through a checklist, runbooks and a post-mortem. Uptime checks are one small input, not the product.
 
 ```
- monitors ──▶ state machine ──▶ incidents ──▶ escalation policy ──▶ Slack · Discord · Teams · webhook · email
- (http/tcp/dns/tls/heartbeat)   (retries,        (dedupe, ack,       (on-call rotations, overrides)
-                                 flap, maint.)    post-mortem)
-                        └────────▶ status page · badges · Atom feed · Prometheus · SLO error budgets
+ Alertmanager · Grafana · Datadog · CloudWatch · Sentry · GitHub · generic webhook · built-in checks
+        │
+        ▼  normalize → enrich → silence / inhibit / ignore → fingerprint dedupe → group → incident
+ service catalog (owner team, dependency graph, blast radius) ──▶ escalation policy ──▶ on-call layers
+        │                                                              │
+        ▼                                                              ▼
+ playbooks · runbooks · roles · war room · timeline          SMS · PagerDuty · Opsgenie · Slack · ntfy · …
+        │
+        ▼  post-mortem · action items · deploy markers · DORA · event SLOs with burn-rate paging
 ```
+
+## What is new in 1.1
+1. Alert ingestion with 9 source adapters
+2. Label matchers (`=`, `!=`, `=~`, `!~`)
+3. Fingerprint de-duplication
+4. Group-by rules
+5. Silences
+6. Inhibition rules
+7. Ignore and route rules
+8. Stale-alert sweep and auto-resolve
+9. Rule simulation (dry run)
+10. Noise-reduction stats
+11. Service catalog and teams
+12. Dependency graph with cycle rejection
+13. Blast radius
+14. Health roll-up through dependencies
+15. Mermaid and DOT export
+16. Upstream-suspect detection
+17. Layered on-call schedules
+18. Day and hour restrictions
+19. Shift swaps
+20. Hand-off notes
+21. Coverage-gap detection
+22. ICS calendar export
+23. On-call load and fairness report
+24. Personal contact methods
+25. Team-owned escalation policies
+26. Incident roles
+27. Labels
+28. War-room URL
+29. Public vs internal updates
+30. Checklists and auto-apply playbooks
+31. Runbook library with label matching
+32. Action items
+33. Incident templates
+34. Incident merge
+35. Similar incidents
+36. Post-mortem Markdown
+37. Timeline CSV (formula-injection safe)
+38. Severity auto-escalation
+39. Deploy markers
+40. DORA metrics
+41. Event-based SLOs
+42. Multi-window burn-rate paging
+43. Error-budget freeze
+44. Service scorecards
+45. Ops report
+46. PagerDuty, Opsgenie, Twilio SMS, ntfy, Pushover, Google Chat and Mattermost channels
+47. Channel message templates and severity filter
+48. Channel quiet hours (critical breaks through)
+49. Outbound event subscriptions (HMAC-signed)
+50. Invitations and password reset
+51. IP allow-list with lockout protection
+52. Config-as-code export and apply (dry run, idempotent, prune)
+53. Global search
+54. New dashboard tabs: Alerts, Services, On-call, Insights
+55. New CLI commands
+
+See [CHANGELOG](CHANGELOG.md) for details.
 
 ## Quick start
 

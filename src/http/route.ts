@@ -94,6 +94,7 @@ export class Router {
               if (!role) throw forbidden('You do not have access to this organisation');
               const need = spec.role ?? (spec.method === 'GET' ? 'viewer' : 'member');
               if (ROLE_RANK[role] < ROLE_RANK[need]) throw forbidden(`Requires ${need} role or higher`);
+              app.platform.assertIpAllowed(orgId, req.ip);
               org = { id: orgId, role };
             }
           }

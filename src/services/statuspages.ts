@@ -74,7 +74,7 @@ export class StatusPageService {
     const incidents = this.db.all('SELECT * FROM incidents WHERE org_id = ? AND public = 1 AND created_at >= ? ORDER BY created_at DESC LIMIT 50', r.org_id, t - 14 * DAY)
       .filter((i) => i.monitor_id === null || ids.includes(i.monitor_id))
       .map((i) => ({ id: i.id, title: i.title, status: i.status, severity: i.severity, createdAt: i.created_at, resolvedAt: i.resolved_at,
-        updates: this.app.incidents.timeline(i.id).filter((u: any) => u.kind !== 'alert').map((u: any) => ({ ts: u.ts, message: u.message })) }));
+        state: i.public_state, updates: this.app.incidents.timeline(i.id).filter((u: any) => u.kind !== 'alert' && !u.internal).map((u: any) => ({ ts: u.ts, message: u.message })) }));
     const maintenance = this.app.monitors.listMaintenance(r.org_id).filter((w) => w.endsAt >= t && (!w.monitorIds.length || w.monitorIds.some((m) => ids.includes(m))));
     return { page: { title: page.title, description: page.description, slug: page.slug }, status: overall, statusLabel: LABEL[overall], components, incidents, maintenance, generatedAt: t };
   }

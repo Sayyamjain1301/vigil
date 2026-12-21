@@ -8,7 +8,7 @@ import { z } from 'zod';
 export interface Monitor {
   id: string; orgId: string; name: string; type: string; target: string; config: Record<string, any>;
   intervalS: number; timeoutMs: number; retries: number; severity: string; status: string; paused: boolean;
-  tags: string[]; group: string | null; policyId: string | null; heartbeatUrl?: string; consecutiveFailures: number;
+  tags: string[]; group: string | null; policyId: string | null; serviceId: string | null; heartbeatUrl?: string; consecutiveFailures: number;
   lastCheckedAt: number | null; lastStatusChange: number | null; lastMessage: string | null; createdAt: number;
 }
 
@@ -24,7 +24,7 @@ export class MonitorService {
     return {
       id: r.id, orgId: r.org_id, name: r.name, type: r.type, target: r.target, config: parseJson(r.config, {}),
       intervalS: r.interval_s, timeoutMs: r.timeout_ms, retries: r.retries, severity: r.severity, status: r.status,
-      paused: !!r.paused, tags: parseJson(r.tags, []), group: r.group_name, policyId: r.policy_id,
+      paused: !!r.paused, tags: parseJson(r.tags, []), group: r.group_name, policyId: r.policy_id, serviceId: r.service_id ?? null,
       heartbeatUrl: r.heartbeat_token ? `${this.app.config.publicUrl}/api/v1/heartbeat/${r.heartbeat_token}` : undefined,
       consecutiveFailures: r.consecutive_failures, lastCheckedAt: r.last_checked_at, lastStatusChange: r.last_status_change,
       lastMessage: r.last_message, createdAt: r.created_at,
@@ -59,13 +59,14 @@ export class MonitorService {
     if (count >= this.app.config.maxMonitorsPerOrg) throw conflict(`Monitor quota reached (${this.app.config.maxMonitorsPerOrg})`);
     input = await this.validate(input);
     if (input.policyId) this.app.alerts.getPolicy(orgId, input.policyId);
+    if (input.serviceId) this.app.catalog.get(orgId, input.serviceId);
     const id = newId('mon');
     this.db.run(
-      `INSERT INTO monitors (id,org_id,name,type,target,config,interval_s,timeout_ms,retries,severity,paused,tags,group_name,policy_id,heartbeat_token,created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO monitors (id,org_id,name,type,target,config,interval_s,timeout_ms,retries,severity,paused,tags,group_name,policy_id,heartbeat_token,created_at,service_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, orgId, input.name, input.type, input.target, JSON.stringify(input.config), input.intervalS, input.timeoutMs, input.retries,
       input.severity, input.paused, JSON.stringify(input.tags), input.group ?? null, input.policyId ?? null,
-      input.type === 'heartbeat' ? randomKey(18) : null, now(),
+      input.type === 'heartbeat' ? randomKey(18) : null, now(), input.serviceId ?? null,
     );
     return this.get(orgId, id);
   }
@@ -99,15 +100,16 @@ export class MonitorService {
     const cur = this.get(orgId, id);
     const merged = await this.validate({
       name: cur.name, type: cur.type as any, target: cur.target, config: cur.config, intervalS: cur.intervalS, timeoutMs: cur.timeoutMs,
-      retries: cur.retries, severity: cur.severity as any, tags: cur.tags, group: cur.group, policyId: cur.policyId, paused: cur.paused,
+      retries: cur.retries, severity: cur.severity as any, tags: cur.tags, group: cur.group, policyId: cur.policyId, serviceId: cur.serviceId, paused: cur.paused,
       ...patch,
     } as MonitorInput);
     if (merged.type !== cur.type) throw badRequest('Monitor type cannot be changed');
     if (merged.policyId) this.app.alerts.getPolicy(orgId, merged.policyId);
+    if (merged.serviceId) this.app.catalog.get(orgId, merged.serviceId);
     this.db.run(
-      `UPDATE monitors SET name=?,target=?,config=?,interval_s=?,timeout_ms=?,retries=?,severity=?,paused=?,tags=?,group_name=?,policy_id=? WHERE id=? AND org_id=?`,
+      `UPDATE monitors SET name=?,target=?,config=?,interval_s=?,timeout_ms=?,retries=?,severity=?,paused=?,tags=?,group_name=?,policy_id=?,service_id=? WHERE id=? AND org_id=?`,
       merged.name, merged.target, JSON.stringify(merged.config), merged.intervalS, merged.timeoutMs, merged.retries, merged.severity,
-      merged.paused, JSON.stringify(merged.tags), merged.group ?? null, merged.policyId ?? null, id, orgId,
+      merged.paused, JSON.stringify(merged.tags), merged.group ?? null, merged.policyId ?? null, merged.serviceId ?? null, id, orgId,
     );
     return this.get(orgId, id);
   }
@@ -124,7 +126,7 @@ export class MonitorService {
     const m = this.get(orgId, id);
     return this.create(orgId, {
       name: `${m.name} (copy)`, type: m.type as any, target: m.target, config: m.config, intervalS: m.intervalS, timeoutMs: m.timeoutMs,
-      retries: m.retries, severity: m.severity as any, tags: m.tags, group: m.group, policyId: m.policyId, paused: true,
+      retries: m.retries, severity: m.severity as any, tags: m.tags, group: m.group, policyId: m.policyId, serviceId: m.serviceId, paused: true,
     });
   }
   groups(orgId: string) {

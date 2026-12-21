@@ -3,7 +3,8 @@ import { stepSchema } from '../../services/alerts.js';
 import { channelType } from '../../schemas.js';
 import type { Router } from '../route.js';
 
-const rotation = z.object({ startAt: z.number().int(), shiftHours: z.number().int().min(1).max(24 * 31), userIds: z.array(z.string()).min(1) });
+const restrictions = z.object({ days: z.array(z.number().int().min(0).max(6)).max(7).optional(), startHour: z.number().min(0).max(24).optional(), endHour: z.number().min(0).max(24).optional(), utcOffsetMin: z.number().int().min(-720).max(840).optional() });
+const rotation = z.object({ startAt: z.number().int(), shiftHours: z.number().int().min(1).max(24 * 31), userIds: z.array(z.string()).min(1), restrictions: restrictions.optional() });
 
 export function alertingRoutes(r: Router) {
   // channels
@@ -35,10 +36,10 @@ export function alertingRoutes(r: Router) {
 
   // on-call schedules
   r.add({ method: 'GET', path: '/orgs/:orgId/schedules', tag: 'On-call', summary: 'List on-call schedules with current on-call user', auth: 'org', handler: (c) => c.app.oncall.list(c.org!.id) });
-  r.add({ method: 'POST', path: '/orgs/:orgId/schedules', tag: 'On-call', summary: 'Create a rotating on-call schedule', auth: 'org', role: 'admin', body: z.object({ name: z.string().min(1).max(100), rotation }),
+  r.add({ method: 'POST', path: '/orgs/:orgId/schedules', tag: 'On-call', summary: 'Create a rotating on-call schedule', auth: 'org', role: 'admin', body: z.object({ name: z.string().min(1).max(100), rotation, layers: z.array(z.any()).max(10).optional() }),
     handler: (c) => c.app.oncall.create(c.org!.id, c.body) });
   r.add({ method: 'GET', path: '/orgs/:orgId/schedules/:id', tag: 'On-call', summary: 'Get schedule', auth: 'org', handler: (c) => c.app.oncall.get(c.org!.id, c.params.id!) });
-  r.add({ method: 'PATCH', path: '/orgs/:orgId/schedules/:id', tag: 'On-call', summary: 'Update schedule', auth: 'org', role: 'admin', body: z.object({ name: z.string().min(1).max(100).optional(), rotation: rotation.optional() }),
+  r.add({ method: 'PATCH', path: '/orgs/:orgId/schedules/:id', tag: 'On-call', summary: 'Update schedule', auth: 'org', role: 'admin', body: z.object({ name: z.string().min(1).max(100).optional(), rotation: rotation.optional(), layers: z.array(z.any()).max(10).optional() }),
     handler: (c) => c.app.oncall.update(c.org!.id, c.params.id!, c.body) });
   r.add({ method: 'DELETE', path: '/orgs/:orgId/schedules/:id', tag: 'On-call', summary: 'Delete schedule', auth: 'org', role: 'admin', handler: (c) => c.app.oncall.delete(c.org!.id, c.params.id!) });
   r.add({ method: 'POST', path: '/orgs/:orgId/schedules/:id/overrides', tag: 'On-call', summary: 'Add a temporary on-call override (swap shifts)', auth: 'org', role: 'admin',

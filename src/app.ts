@@ -6,6 +6,11 @@ import { AccountService } from './services/accounts.js';
 import { AlertService } from './services/alerts.js';
 import { AnalyticsService } from './services/analytics.js';
 import { AuditService } from './services/audit.js';
+import { CatalogService } from './services/catalog.js';
+import { PlatformService } from './services/platform.js';
+import { ReliabilityService } from './services/reliability.js';
+import { ResponseService } from './services/response.js';
+import { SignalService } from './services/signals.js';
 import { IncidentService } from './services/incidents.js';
 import { MonitorService } from './services/monitors.js';
 import { Notifier } from './services/notifier.js';
@@ -32,6 +37,11 @@ export class App {
   retention: RetentionService;
   transfer: TransferService;
   scheduler: Scheduler;
+  catalog: CatalogService;
+  signals: SignalService;
+  response: ResponseService;
+  reliability: ReliabilityService;
+  platform: PlatformService;
 
   constructor(public config: Config) {
     this.log = new Logger(config.logLevel);
@@ -47,6 +57,11 @@ export class App {
     this.statusPages = new StatusPageService(this);
     this.retention = new RetentionService(this);
     this.transfer = new TransferService(this);
+    this.catalog = new CatalogService(this);
+    this.signals = new SignalService(this);
+    this.response = new ResponseService(this);
+    this.reliability = new ReliabilityService(this);
+    this.platform = new PlatformService(this);
     this.scheduler = new Scheduler(this);
   }
 

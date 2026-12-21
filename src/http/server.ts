@@ -13,11 +13,29 @@ import { incidentRoutes } from './routes/incidents.js';
 import { insightRoutes } from './routes/insights.js';
 import { monitorRoutes } from './routes/monitors.js';
 import { publicRoutes } from './routes/public.js';
+import { catalogRoutes } from './routes/catalog.js';
+import { platformRoutes } from './routes/platform.js';
+import { reliabilityRoutes } from './routes/reliability.js';
+import { responseRoutes } from './routes/response.js';
+import { signalRoutes } from './routes/signals.js';
 
 export async function buildServer(app: App): Promise<{ fastify: FastifyInstance; router: Router }> {
   const f = Fastify({ logger: false, bodyLimit: 1_048_576, trustProxy: true });
+  // Accept an empty body with a JSON content-type (e.g. action endpoints like /acknowledge).
+  f.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = String(body);
+    if (!text.trim()) return done(null, {});
+    try { done(null, JSON.parse(text)); } catch { const e: any = new Error('Invalid JSON body'); e.statusCode = 400; done(e, undefined); }
+  });
+  // Some senders (AWS SNS, UptimeRobot) do not use application/json.
+  f.addContentTypeParser('text/plain', { parseAs: 'string' }, (_req, body, done) => {
+    try { done(null, JSON.parse(String(body))); } catch { done(null, { raw: String(body) }); }
+  });
+  f.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => {
+    done(null, Object.fromEntries(new URLSearchParams(String(body))));
+  });
   const router = new Router();
-  [authRoutes, monitorRoutes, incidentRoutes, alertingRoutes, insightRoutes, publicRoutes].forEach((reg) => reg(router));
+  [authRoutes, monitorRoutes, incidentRoutes, alertingRoutes, insightRoutes, publicRoutes, signalRoutes, catalogRoutes, responseRoutes, reliabilityRoutes, platformRoutes].forEach((reg) => reg(router));
 
   f.addHook('onRequest', async (req, reply) => {
     const id = (req.headers['x-request-id'] as string) || randomUUID();
