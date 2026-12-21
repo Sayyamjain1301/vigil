@@ -1,0 +1,13 @@
+services:
+  vigil:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (openssl rand -hex 32)}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      LOG_LEVEL: info
+    volumes:
+      - vigil-data:/data
+    restart: unless-stopped
+volumes:
+  vigil-data:
